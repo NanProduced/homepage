@@ -1,0 +1,159 @@
+import yaml from "js-yaml";
+
+export function convertServicesToYamlFormat(services) {
+  if (!services || services.length === 0) return [];
+
+  function formatGroup(group) {
+    const result = {};
+    const groupItems = [];
+
+    if (group.services && group.services.length > 0) {
+      group.services.forEach((service) => {
+        const serviceItem = {};
+        const serviceProps = {};
+
+        if (service.href) serviceProps.href = service.href;
+        if (service.description) serviceProps.description = service.description;
+        if (service.icon) serviceProps.icon = service.icon;
+        if (service.ping !== undefined) serviceProps.ping = service.ping;
+        if (service.siteMonitor) serviceProps.siteMonitor = service.siteMonitor;
+        if (service.showStats !== undefined) serviceProps.showStats = service.showStats;
+        if (service.statusStyle !== undefined) serviceProps.statusStyle = service.statusStyle;
+        if (service.target) serviceProps.target = service.target;
+        if (service.weight !== undefined) serviceProps.weight = service.weight;
+        if (service.container) serviceProps.container = service.container;
+        if (service.server) serviceProps.server = service.server;
+        if (service.app) serviceProps.app = service.app;
+        if (service.namespace) serviceProps.namespace = service.namespace;
+        if (service.podSelector) serviceProps.podSelector = service.podSelector;
+        if (service.proxmoxNode) serviceProps.proxmoxNode = service.proxmoxNode;
+        if (service.proxmoxVMID) serviceProps.proxmoxVMID = service.proxmoxVMID;
+        if (service.proxmoxType) serviceProps.proxmoxType = service.proxmoxType;
+
+        if (service.widgets && service.widgets.length > 0) {
+          serviceProps.widgets = service.widgets.map((w) => {
+            const widget = { type: w.type };
+            if (w.fields) widget.fields = w.fields;
+            if (w.highlight) widget.highlight = w.highlight;
+            if (w.hideErrors !== undefined) widget.hideErrors = w.hide_errors;
+            if (w.version) widget.version = w.version;
+            return widget;
+          });
+        }
+
+        serviceItem[service.name] = Object.keys(serviceProps).length > 0 ? serviceProps : null;
+        groupItems.push(serviceItem);
+      });
+    }
+
+    if (group.groups && group.groups.length > 0) {
+      group.groups.forEach((subgroup) => {
+        const subgroupItems = formatGroup(subgroup);
+        const subgroupItem = {};
+        subgroupItem[subgroup.name] = subgroupItems;
+        groupItems.push(subgroupItem);
+      });
+    }
+
+    return groupItems;
+  }
+
+  return services.map((group) => {
+    const result = {};
+    result[group.name] = formatGroup(group);
+    return result;
+  });
+}
+
+export function convertBookmarksToYamlFormat(bookmarks) {
+  if (!bookmarks || bookmarks.length === 0) return [];
+
+  return bookmarks.map((group) => {
+    const result = {};
+    const bookmarkItems = group.bookmarks.map((bookmark) => {
+      const item = {};
+      const props = {};
+
+      if (bookmark.abbr) props.abbr = bookmark.abbr;
+      if (bookmark.href) props.href = bookmark.href;
+      if (bookmark.icon) props.icon = bookmark.icon;
+      if (bookmark.target) props.target = bookmark.target;
+      if (bookmark.description) props.description = bookmark.description;
+
+      item[bookmark.name] = Object.keys(props).length > 0 ? [props] : [];
+      return item;
+    });
+
+    result[group.name] = bookmarkItems;
+    return result;
+  });
+}
+
+export function convertWidgetsToYamlFormat(widgets) {
+  if (!widgets || widgets.length === 0) return [];
+
+  return widgets.map((widget) => {
+    const result = {};
+    const options = { ...widget.options };
+    delete options.index;
+
+    if (Object.keys(options).length > 0) {
+      result[widget.type] = options;
+    } else {
+      result[widget.type] = null;
+    }
+    return result;
+  });
+}
+
+export function convertSettingsToYamlFormat(settings) {
+  const result = { ...settings };
+
+  if (result.layout && typeof result.layout === "object") {
+    const layoutArray = [];
+    Object.entries(result.layout).forEach(([key, value]) => {
+      const item = {};
+      item[key] = value;
+      layoutArray.push(item);
+    });
+    result.layout = layoutArray.length > 0 ? layoutArray : undefined;
+  }
+
+  Object.keys(result).forEach((key) => {
+    if (result[key] === undefined || result[key] === null) {
+      delete result[key];
+    }
+  });
+
+  return result;
+}
+
+export function generateYamlComment(preserveComments, originalContent) {
+  if (!preserveComments || !originalContent) return "";
+
+  const lines = originalContent.split("\n");
+  const commentLines = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim().startsWith("#")) {
+      commentLines.push(line);
+    } else if (line.trim()) {
+      break;
+    }
+  }
+
+  return commentLines.length > 0 ? commentLines.join("\n") + "\n" : "";
+}
+
+export function dumpYaml(data, originalContent = null) {
+  const comment = originalContent ? generateYamlComment(true, originalContent) : "";
+  const yamlContent = yaml.dump(data, {
+    indent: 2,
+    lineWidth: -1,
+    noRefs: true,
+    sortKeys: false,
+  });
+
+  return comment ? comment + "---\n" + yamlContent : yamlContent;
+}

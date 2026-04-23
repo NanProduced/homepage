@@ -6,6 +6,9 @@ import "styles/manrope.css";
 import "styles/theme.css";
 import { SWRConfig } from "swr";
 import { ColorProvider } from "utils/contexts/color";
+import { DragDropProvider } from "utils/contexts/drag-drop";
+import { EditManagerProvider } from "utils/contexts/edit-manager";
+import { EditModeProvider } from "utils/contexts/edit-mode";
 import { SettingsProvider } from "utils/contexts/settings";
 import { TabProvider } from "utils/contexts/tab";
 import { ThemeProvider } from "utils/contexts/theme";
@@ -68,6 +71,8 @@ const tailwindSafelist = [
 ];
 
 function MyApp({ Component, pageProps }) {
+  const { initialSettings, fallback } = pageProps || {};
+
   return (
     <SWRConfig
       value={{
@@ -85,7 +90,18 @@ function MyApp({ Component, pageProps }) {
         <ThemeProvider>
           <SettingsProvider>
             <TabProvider>
-              <Component {...pageProps} />
+              <EditModeProvider
+                initialServices={fallback?.["/api/services"] || []}
+                initialBookmarks={fallback?.["/api/bookmarks"] || []}
+                initialWidgets={fallback?.["/api/widgets"] || []}
+                initialSettings={initialSettings || {}}
+              >
+                <EditManagerProvider>
+                  <DragDropProvider>
+                    <Component {...pageProps} />
+                  </DragDropProvider>
+                </EditManagerProvider>
+              </EditModeProvider>
             </TabProvider>
           </SettingsProvider>
         </ThemeProvider>

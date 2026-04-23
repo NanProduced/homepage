@@ -1,5 +1,7 @@
 /* eslint-disable react/no-array-index-key */
 import classNames from "classnames";
+import EditableBookmarksGroup from "components/bookmarks/editable-group";
+import EditableServicesGroup from "components/services/editable-group";
 import BookmarksGroup from "components/bookmarks/group";
 import ErrorBoundary from "components/errorboundry";
 import QuickLaunch from "components/quicklaunch";
@@ -7,6 +9,7 @@ import ServicesGroup from "components/services/group";
 import Tab, { slugifyAndEncode } from "components/tab";
 import Revalidate from "components/toggles/revalidate";
 import Widget from "components/widgets/widget";
+import { EditModeManager, EditModeToolbar } from "components/edit-mode";
 import { useTranslation } from "next-i18next";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
 import dynamic from "next/dynamic";
@@ -17,6 +20,7 @@ import { useContext, useEffect, useMemo, useState } from "react";
 import { BiError } from "react-icons/bi";
 import useSWR, { SWRConfig } from "swr";
 import { ColorContext } from "utils/contexts/color";
+import { useEditMode } from "utils/contexts/edit-mode";
 import { SettingsContext } from "utils/contexts/settings";
 import { TabContext } from "utils/contexts/tab";
 import { ThemeContext } from "utils/contexts/theme";
@@ -41,7 +45,6 @@ const Version = dynamic(() => import("components/version"), {
 
 const rightAlignedWidgets = ["weatherapi", "openweathermap", "weather", "openmeteo", "search", "datetime"];
 
-// Normalize language codes so older config values like zh-CN still point to Crowdin-provided ones
 const LANGUAGE_ALIASES = {
   "zh-cn": "zh-Hans",
 };
@@ -100,6 +103,7 @@ function Index({ initialSettings, fallback }) {
   const { data: errorsData } = useSWR("/api/validate");
   const { error: validateError } = errorsData || {};
   const { data: hashData, mutate: mutateHash } = useSWR("/api/hash");
+  const { isEditModeEnabled } = useEditMode();
 
   useEffect(() => {
     if (windowFocused) {
@@ -183,6 +187,7 @@ function Index({ initialSettings, fallback }) {
   return (
     <SWRConfig value={{ fallback, fetcher: (resource, init) => fetch(resource, init).then((res) => res.json()) }}>
       <ErrorBoundary>
+        {isEditModeEnabled && <EditModeManager />}
         <Home initialSettings={initialSettings} />
       </ErrorBoundary>
     </SWRConfig>
@@ -216,37 +221,51 @@ function Home({ initialSettings }) {
   const { settings, setSettings } = useContext(SettingsContext);
   const { activeTab, setActiveTab } = useContext(TabContext);
   const { asPath } = useRouter();
+  const {
+    isEditModeEnabled,
+    isEditing,
+    services: editModeServices,
+    bookmarks: editModeBookmarks,
+    widgets: editModeWidgets,
+    settings: editModeSettings,
+  } = useEditMode();
 
   useEffect(() => {
     setSettings(initialSettings);
   }, [initialSettings, setSettings]);
 
-  const { data: services } = useSWR("/api/services");
-  const { data: bookmarks } = useSWR("/api/bookmarks");
-  const { data: widgets } = useSWR("/api/widgets");
+  const { data: apiServices } = useSWR("/api/services");
+  const { data: apiBookmarks } = useSWR("/api/bookmarks");
+  const { data: apiWidgets } = useSWR("/api/widgets");
 
-  const servicesAndBookmarks = [...bookmarks.map((bg) => bg.bookmarks).flat(), ...getAllServices(services)].filter(
-    (i) => i?.href,
-  );
+  const services = isEditModeEnabled && isEditing ? editModeServices : apiServices;
+  const bookmarks = isEditModeEnabled && isEditing ? editModeBookmarks : apiBookmarks;
+  const widgets = isEditModeEnabled && isEditing ? editModeWidgets : apiWidgets;
+  const currentSettings = isEditModeEnabled && isEditing ? editModeSettings : settings;
+
+  const servicesAndBookmarks =
+    bookmarks && services
+      ? [...bookmarks.map((bg) => bg.bookmarks).flat(), ...getAllServices(services)].filter((i) => i?.href)
+      : [];
 
   useEffect(() => {
-    const language = normalizeLanguage(settings.language);
+    const language = normalizeLanguage(currentSettings.language);
     if (language) {
       i18n.changeLanguage(language);
     }
 
-    if (settings.theme && theme !== settings.theme) {
-      setTheme(settings.theme);
+    if (currentSettings.theme && theme !== currentSettings.theme) {
+      setTheme(currentSettings.theme);
     }
 
-    if (settings.color && color !== settings.color) {
-      setColor(settings.color);
+    if (currentSettings.color && color !== currentSettings.color) {
+      setColor(currentSettings.color);
     }
-  }, [i18n, settings, color, setColor, theme, setTheme]);
+  }, [i18n, currentSettings, color, setColor, theme, setTheme]);
 
   const [searching, setSearching] = useState(false);
   const [searchString, setSearchString] = useState("");
-  const headerStyle = settings?.headerStyle || "underlined";
+  const headerStyle = currentSettings?.headerStyle || "underlined";
 
   useEffect(() => {
     function handleKeyDown(e) {
@@ -255,7 +274,6 @@ function Home({ initialSettings }) {
           (e.key.length === 1 &&
             e.key.match(/(\w|\s|[à-ü]|[À-Ü]|[\w\u0430-\u044f])/gi) &&
             !(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)) ||
-          // accented characters and the bang may require modifier keys
           e.key.match(/([à-ü]|[À-Ü]|!)/g) ||
           (e.key === "v" && (e.ctrlKey || e.metaKey))
         ) {
@@ -277,12 +295,12 @@ function Home({ initialSettings }) {
   const tabs = useMemo(
     () => [
       ...new Set(
-        Object.keys(settings.layout ?? {})
-          .map((groupName) => settings.layout[groupName]?.tab?.toString())
+        Object.keys(currentSettings.layout ?? {})
+          .map((groupName) => currentSettings.layout[groupName]?.tab?.toString())
           .filter((group) => group),
       ),
     ],
-    [settings.layout],
+    [currentSettings.layout]
   );
 
   useEffect(() => {
@@ -293,20 +311,28 @@ function Home({ initialSettings }) {
   });
 
   const servicesAndBookmarksGroups = useMemo(() => {
-    const tabGroupFilter = (g) => g && [activeTab, ""].includes(slugifyAndEncode(settings.layout?.[g.name]?.tab));
-    const undefinedGroupFilter = (g) => settings.layout?.[g.name] === undefined;
+    if (!services || !bookmarks) return null;
 
-    const layoutGroups = Object.keys(settings.layout ?? {})
+    const tabGroupFilter = (g) =>
+      g && [activeTab, ""].includes(slugifyAndEncode(currentSettings.layout?.[g.name]?.tab));
+    const undefinedGroupFilter = (g) => currentSettings.layout?.[g.name] === undefined;
+
+    const layoutGroups = Object.keys(currentSettings.layout ?? {})
       .map((groupName) => services?.find((g) => g.name === groupName) ?? bookmarks?.find((b) => b.name === groupName))
       .filter(tabGroupFilter);
 
-    if (!settings.layout && JSON.stringify(settings.layout) !== JSON.stringify(initialSettings.layout)) {
-      // wait for settings to populate (if different from initial settings), otherwise all the widgets will be requested initially even if we are on a single tab
+    if (
+      !currentSettings.layout &&
+      JSON.stringify(currentSettings.layout) !== JSON.stringify(initialSettings.layout)
+    ) {
       return <div />;
     }
 
     const serviceGroups = services?.filter(tabGroupFilter).filter(undefinedGroupFilter);
     const bookmarkGroups = bookmarks.filter(tabGroupFilter).filter(undefinedGroupFilter);
+
+    const ServiceGroupComponent = isEditModeEnabled && isEditing ? EditableServicesGroup : ServicesGroup;
+    const BookmarksGroupComponent = isEditModeEnabled && isEditing ? EditableBookmarksGroup : BookmarksGroup;
 
     return (
       <>
@@ -315,8 +341,8 @@ function Home({ initialSettings }) {
             <ul
               className={classNames(
                 "sm:flex rounded-md bg-theme-100/20 dark:bg-white/5",
-                settings.cardBlur !== undefined &&
-                  `backdrop-blur${settings.cardBlur.length ? "-" : ""}${settings.cardBlur}`,
+                currentSettings.cardBlur !== undefined &&
+                  `backdrop-blur${currentSettings.cardBlur.length ? "-" : ""}${currentSettings.cardBlur}`
               )}
               id="myTab"
               data-tabs-toggle="#myTabContent"
@@ -332,38 +358,38 @@ function Home({ initialSettings }) {
           <div key="layoutGroups" id="layout-groups" className="flex flex-wrap m-4 sm:m-8 sm:mt-4 items-start mb-2">
             {layoutGroups.map((group) =>
               group.services ? (
-                <ServicesGroup
+                <ServiceGroupComponent
                   key={group.name}
                   group={group}
-                  layout={settings.layout?.[group.name]}
-                  maxGroupColumns={settings.fiveColumns ? 5 : settings.maxGroupColumns}
-                  disableCollapse={settings.disableCollapse}
-                  useEqualHeights={settings.useEqualHeights}
-                  groupsInitiallyCollapsed={settings.groupsInitiallyCollapsed}
+                  layout={currentSettings.layout?.[group.name]}
+                  maxGroupColumns={currentSettings.fiveColumns ? 5 : currentSettings.maxGroupColumns}
+                  disableCollapse={currentSettings.disableCollapse}
+                  useEqualHeights={currentSettings.useEqualHeights}
+                  groupsInitiallyCollapsed={currentSettings.groupsInitiallyCollapsed}
                 />
               ) : (
-                <BookmarksGroup
+                <BookmarksGroupComponent
                   key={group.name}
                   bookmarks={group}
-                  layout={settings.layout?.[group.name]}
-                  disableCollapse={settings.disableCollapse}
-                  maxGroupColumns={settings.maxBookmarkGroupColumns ?? settings.maxGroupColumns}
-                  groupsInitiallyCollapsed={settings.groupsInitiallyCollapsed}
+                  layout={currentSettings.layout?.[group.name]}
+                  disableCollapse={currentSettings.disableCollapse}
+                  maxGroupColumns={currentSettings.maxBookmarkGroupColumns ?? currentSettings.maxGroupColumns}
+                  groupsInitiallyCollapsed={currentSettings.groupsInitiallyCollapsed}
                 />
-              ),
+              )
             )}
           </div>
         )}
         {serviceGroups?.length > 0 && (
           <div key="services" id="services" className="flex flex-wrap m-4 sm:m-8 sm:mt-4 items-start mb-2">
             {serviceGroups.map((group) => (
-              <ServicesGroup
+              <ServiceGroupComponent
                 key={group.name}
                 group={group}
-                layout={settings.layout?.[group.name]}
-                maxGroupColumns={settings.fiveColumns ? 5 : settings.maxGroupColumns}
-                disableCollapse={settings.disableCollapse}
-                groupsInitiallyCollapsed={settings.groupsInitiallyCollapsed}
+                layout={currentSettings.layout?.[group.name]}
+                maxGroupColumns={currentSettings.fiveColumns ? 5 : currentSettings.maxGroupColumns}
+                disableCollapse={currentSettings.disableCollapse}
+                groupsInitiallyCollapsed={currentSettings.groupsInitiallyCollapsed}
               />
             ))}
           </div>
@@ -371,14 +397,14 @@ function Home({ initialSettings }) {
         {bookmarkGroups?.length > 0 && (
           <div key="bookmarks" id="bookmarks" className="flex flex-wrap m-4 sm:m-8 sm:mt-4 items-start mb-2">
             {bookmarkGroups.map((group) => (
-              <BookmarksGroup
+              <BookmarksGroupComponent
                 key={group.name}
                 bookmarks={group}
-                layout={settings.layout?.[group.name]}
-                disableCollapse={settings.disableCollapse}
-                maxGroupColumns={settings.maxBookmarkGroupColumns ?? settings.maxGroupColumns}
-                groupsInitiallyCollapsed={settings.groupsInitiallyCollapsed}
-                bookmarksStyle={settings.bookmarksStyle}
+                layout={currentSettings.layout?.[group.name]}
+                disableCollapse={currentSettings.disableCollapse}
+                maxGroupColumns={currentSettings.maxBookmarkGroupColumns ?? currentSettings.maxGroupColumns}
+                groupsInitiallyCollapsed={currentSettings.groupsInitiallyCollapsed}
+                bookmarksStyle={currentSettings.bookmarksStyle}
               />
             ))}
           </div>
@@ -390,20 +416,24 @@ function Home({ initialSettings }) {
     activeTab,
     services,
     bookmarks,
-    settings.layout,
-    settings.fiveColumns,
-    settings.maxGroupColumns,
-    settings.maxBookmarkGroupColumns,
-    settings.disableCollapse,
-    settings.useEqualHeights,
-    settings.cardBlur,
-    settings.groupsInitiallyCollapsed,
-    settings.bookmarksStyle,
+    currentSettings.layout,
+    currentSettings.fiveColumns,
+    currentSettings.maxGroupColumns,
+    currentSettings.maxBookmarkGroupColumns,
+    currentSettings.disableCollapse,
+    currentSettings.useEqualHeights,
+    currentSettings.cardBlur,
+    currentSettings.groupsInitiallyCollapsed,
+    currentSettings.bookmarksStyle,
     initialSettings.layout,
+    isEditModeEnabled,
+    isEditing,
   ]);
 
   return (
     <>
+      {isEditModeEnabled && <EditModeToolbar />}
+
       <Head>
         <title>{initialSettings.title || "Homepage"}</title>
         <meta
@@ -413,12 +443,12 @@ function Home({ initialSettings }) {
             "A highly customizable homepage (or startpage / application dashboard) with Docker and service API integrations."
           }
         />
-        {settings.disableIndexing && <meta name="robots" content="noindex, nofollow" />}
-        {settings.base && <base href={settings.base} />}
-        {settings.favicon ? (
+        {currentSettings.disableIndexing && <meta name="robots" content="noindex, nofollow" />}
+        {currentSettings.base && <base href={currentSettings.base} />}
+        {currentSettings.favicon ? (
           <>
-            <link rel="icon" href={settings.favicon} />
-            <link rel="apple-touch-icon" sizes="180x180" href={settings.favicon} />
+            <link rel="icon" href={currentSettings.favicon} />
+            <link rel="apple-touch-icon" sizes="180x180" href={currentSettings.favicon} />
           </>
         ) : (
           <>
@@ -429,8 +459,14 @@ function Home({ initialSettings }) {
             <link rel="mask-icon" href="/safari-pinned-tab.svg?v=4" color="#1e9cd7" />
           </>
         )}
-        <meta name="msapplication-TileColor" content={themes[settings.color || "slate"][settings.theme || "dark"]} />
-        <meta name="theme-color" content={themes[settings.color || "slate"][settings.theme || "dark"]} />
+        <meta
+          name="msapplication-TileColor"
+          content={themes[currentSettings.color || "slate"][currentSettings.theme || "dark"]}
+        />
+        <meta
+          name="theme-color"
+          content={themes[currentSettings.color || "slate"][currentSettings.theme || "dark"]}
+        />
         <meta name="color-scheme" content="dark light"></meta>
       </Head>
 
@@ -438,8 +474,9 @@ function Home({ initialSettings }) {
 
       <div
         className={classNames(
-          settings.fullWidth ? "" : "container",
+          currentSettings.fullWidth ? "" : "container",
           "relative m-auto flex flex-col justify-start z-10 h-full min-h-screen",
+          isEditModeEnabled && isEditing && "pt-16"
         )}
       >
         <QuickLaunch
@@ -454,9 +491,9 @@ function Home({ initialSettings }) {
           className={classNames(
             "flex flex-row flex-wrap justify-between z-20",
             headerStyles[headerStyle],
-            settings.cardBlur !== undefined &&
+            currentSettings.cardBlur !== undefined &&
               headerStyle === "boxed" &&
-              `backdrop-blur${settings.cardBlur.length ? "-" : ""}${settings.cardBlur}`,
+              `backdrop-blur${currentSettings.cardBlur.length ? "-" : ""}${currentSettings.cardBlur}`
           )}
         >
           <div id="widgets-wrap" className={classNames("flex flex-row w-full flex-wrap justify-between gap-x-2")}>
@@ -468,7 +505,7 @@ function Home({ initialSettings }) {
                     <Widget
                       key={i}
                       widget={widget}
-                      style={{ header: headerStyle, isRightAligned: false, cardBlur: settings.cardBlur }}
+                      style={{ header: headerStyle, isRightAligned: false, cardBlur: currentSettings.cardBlur }}
                     />
                   ))}
 
@@ -476,7 +513,7 @@ function Home({ initialSettings }) {
                   id="information-widgets-right"
                   className={classNames(
                     "m-auto flex flex-wrap grow sm:basis-auto justify-between md:justify-end",
-                    "m-auto flex flex-wrap grow sm:basis-auto justify-between md:justify-end gap-x-2",
+                    "m-auto flex flex-wrap grow sm:basis-auto justify-between md:justify-end gap-x-2"
                   )}
                 >
                   {widgets
@@ -485,7 +522,7 @@ function Home({ initialSettings }) {
                       <Widget
                         key={i}
                         widget={widget}
-                        style={{ header: headerStyle, isRightAligned: true, cardBlur: settings.cardBlur }}
+                        style={{ header: headerStyle, isRightAligned: true, cardBlur: currentSettings.cardBlur }}
                       />
                     ))}
                 </div>
@@ -498,13 +535,15 @@ function Home({ initialSettings }) {
 
         <div id="footer" className="flex flex-col mt-auto p-8 w-full">
           <div id="style" className="flex w-full justify-end">
-            {!settings?.color && <ColorToggle />}
+            {!currentSettings?.color && <ColorToggle />}
             <Revalidate />
-            {!settings.theme && <ThemeToggle />}
+            {!currentSettings.theme && <ThemeToggle />}
           </div>
 
           <div id="version" className="flex mt-4 w-full justify-end">
-            {!settings.hideVersion && <Version disableUpdateCheck={settings.disableUpdateCheck} />}
+            {!currentSettings.hideVersion && (
+              <Version disableUpdateCheck={currentSettings.disableUpdateCheck} />
+            )}
           </div>
         </div>
       </div>
@@ -545,7 +584,7 @@ export default function Wrapper({ initialSettings, fallback }) {
 
     const desiredThemeClass = `theme-${color || initialSettings.color || "slate"}`;
     const themeClassesToRemove = Array.from(html.classList).filter(
-      (cls) => cls.startsWith("theme-") && cls !== desiredThemeClass,
+      (cls) => cls.startsWith("theme-") && cls !== desiredThemeClass
     );
     if (themeClassesToRemove.length) {
       html.classList.remove(...themeClassesToRemove);
@@ -554,7 +593,6 @@ export default function Wrapper({ initialSettings, fallback }) {
       html.classList.add(desiredThemeClass);
     }
 
-    // Remove any previously applied inline styles
     body.style.backgroundImage = "";
     body.style.backgroundColor = "";
     body.style.backgroundAttachment = "";
@@ -580,7 +618,7 @@ export default function Wrapper({ initialSettings, fallback }) {
             backgroundBlur &&
               `backdrop-blur${initialSettings.background.blur?.length ? `-${initialSettings.background.blur}` : ""}`,
             backgroundSaturate && `backdrop-saturate-${initialSettings.background.saturate}`,
-            backgroundBrightness && `backdrop-brightness-${initialSettings.background.brightness}`,
+            backgroundBrightness && `backdrop-brightness-${initialSettings.background.brightness}`
           )}
         >
           <Index initialSettings={initialSettings} fallback={fallback} />
