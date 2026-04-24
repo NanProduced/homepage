@@ -254,7 +254,13 @@ export function EditManagerProvider({ children }) {
 
       if (fromGroupIndex !== -1 && toGroupIndex !== -1) {
         const [movedService] = newServices[fromGroupIndex].services.splice(fromIndex, 1);
-        newServices[toGroupIndex].services.splice(toIndex, 0, movedService);
+        
+        let actualToIndex = toIndex;
+        if (fromGroupIndex === toGroupIndex && fromIndex < toIndex) {
+          actualToIndex = toIndex - 1;
+        }
+        
+        newServices[toGroupIndex].services.splice(actualToIndex, 0, movedService);
         updateServices(newServices);
       }
     },

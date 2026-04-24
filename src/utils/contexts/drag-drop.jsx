@@ -2,13 +2,17 @@ import { createContext, useCallback, useContext, useState } from "react";
 
 export const DragDropContext = createContext();
 
-export function DragDropProvider({ children, onDrop }) {
+export function DragDropProvider({ children }) {
   const [draggedItem, setDraggedItem] = useState(null);
   const [dragOverIndex, setDragOverIndex] = useState(null);
   const [dragOverListId, setDragOverListId] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const handleDragStart = useCallback((item, index, listId) => {
     setDraggedItem({ ...item, index, listId });
+    setDragOverIndex(index);
+    setDragOverListId(listId);
+    setIsDragging(true);
   }, []);
 
   const handleDragOver = useCallback((e, index, listId) => {
@@ -17,29 +21,26 @@ export function DragDropProvider({ children, onDrop }) {
     setDragOverListId(listId);
   }, []);
 
-  const handleDragEnd = useCallback((e) => {
-    e.preventDefault();
-    if (draggedItem && dragOverIndex !== null && dragOverListId) {
-      if (draggedItem.listId === dragOverListId) {
-        if (draggedItem.index !== dragOverIndex) {
-          onDrop?.(draggedItem, dragOverIndex, dragOverListId);
-        }
-      } else {
-        onDrop?.(draggedItem, dragOverIndex, dragOverListId);
-      }
-    }
+  const handleDragEnd = useCallback(() => {
+    setIsDragging(false);
+  }, []);
+
+  const clearDragState = useCallback(() => {
     setDraggedItem(null);
     setDragOverIndex(null);
     setDragOverListId(null);
-  }, [draggedItem, dragOverIndex, dragOverListId, onDrop]);
+    setIsDragging(false);
+  }, []);
 
   const value = {
     draggedItem,
     dragOverIndex,
     dragOverListId,
+    isDragging,
     handleDragStart,
     handleDragOver,
     handleDragEnd,
+    clearDragState,
   };
 
   return <DragDropContext.Provider value={value}>{children}</DragDropContext.Provider>;

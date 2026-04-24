@@ -1,7 +1,8 @@
 import classNames from "classnames";
-import { useContext } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { BiPlus } from "react-icons/bi";
 import { SettingsContext } from "utils/contexts/settings";
+import { useDragDrop } from "utils/contexts/drag-drop";
 
 import EditableServiceItem from "./editable-item";
 
@@ -16,26 +17,41 @@ export default function EditableServicesList({
   onReorder,
 }) {
   const { settings } = useContext(SettingsContext);
+  const { draggedItem, dragOverIndex, dragOverListId, isDragging, clearDragState } = useDragDrop();
+  const wasDraggingRef = useRef(false);
 
-  const handleDrop = (draggedItem, dropIndex, listId) => {
-    if (listId !== groupName) {
-      onReorder?.({
-        fromGroup: draggedItem.listId,
-        toGroup: groupName,
-        fromIndex: draggedItem.index,
-        toIndex: dropIndex,
-        item: draggedItem,
-      });
-    } else if (draggedItem.index !== dropIndex) {
-      onReorder?.({
-        fromGroup: groupName,
-        toGroup: groupName,
-        fromIndex: draggedItem.index,
-        toIndex: dropIndex,
-        item: draggedItem,
-      });
+  useEffect(() => {
+    if (wasDraggingRef.current && !isDragging) {
+      if (draggedItem && dragOverIndex !== null && dragOverListId) {
+        const fromGroup = draggedItem.listId;
+        const toGroup = dragOverListId;
+        const fromIndex = draggedItem.index;
+        const toIndex = dragOverIndex;
+
+        if (fromGroup === toGroup) {
+          if (fromIndex !== toIndex) {
+            onReorder?.({
+              fromGroup,
+              toGroup,
+              fromIndex,
+              toIndex,
+              item: draggedItem,
+            });
+          }
+        } else {
+          onReorder?.({
+            fromGroup,
+            toGroup,
+            fromIndex,
+            toIndex,
+            item: draggedItem,
+          });
+        }
+      }
+      clearDragState();
     }
-  };
+    wasDraggingRef.current = isDragging;
+  }, [isDragging, draggedItem, dragOverIndex, dragOverListId, groupName, onReorder, clearDragState]);
 
   return (
     <ul
