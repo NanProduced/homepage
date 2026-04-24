@@ -28,7 +28,7 @@ function editModeReducer(state, action) {
     case ACTION_TYPES.UPDATE_WIDGETS:
       return { ...state, widgets: action.payload };
     case ACTION_TYPES.UPDATE_SETTINGS:
-      return { ...state, settings: { ...state.settings, ...action.payload } };
+      return { ...state, settings: action.payload };
     case ACTION_TYPES.PUSH_HISTORY:
       const newHistory = [...state.history.slice(0, state.historyIndex + 1), action.payload];
       return { ...state, history: newHistory, historyIndex: newHistory.length - 1 };
@@ -45,7 +45,12 @@ function editModeReducer(state, action) {
       }
       return state;
     case ACTION_TYPES.RESET:
-      return state.history[0];
+      return {
+        ...state.history[0],
+        isEditing: state.isEditing,
+        history: state.history,
+        historyIndex: 0,
+      };
     default:
       return state;
   }
@@ -83,24 +88,48 @@ export function EditModeProvider({ children, initialServices, initialBookmarks, 
   }, []);
 
   const updateServices = useCallback((newServices) => {
-    dispatch({ type: ACTION_TYPES.PUSH_HISTORY, payload: { services: newServices } });
+    const snapshot = {
+      services: newServices,
+      bookmarks: state.bookmarks,
+      widgets: state.widgets,
+      settings: state.settings,
+    };
+    dispatch({ type: ACTION_TYPES.PUSH_HISTORY, payload: snapshot });
     dispatch({ type: ACTION_TYPES.UPDATE_SERVICES, payload: newServices });
-  }, []);
+  }, [state.bookmarks, state.widgets, state.settings]);
 
   const updateBookmarks = useCallback((newBookmarks) => {
-    dispatch({ type: ACTION_TYPES.PUSH_HISTORY, payload: { bookmarks: newBookmarks } });
+    const snapshot = {
+      services: state.services,
+      bookmarks: newBookmarks,
+      widgets: state.widgets,
+      settings: state.settings,
+    };
+    dispatch({ type: ACTION_TYPES.PUSH_HISTORY, payload: snapshot });
     dispatch({ type: ACTION_TYPES.UPDATE_BOOKMARKS, payload: newBookmarks });
-  }, []);
+  }, [state.services, state.widgets, state.settings]);
 
   const updateWidgets = useCallback((newWidgets) => {
-    dispatch({ type: ACTION_TYPES.PUSH_HISTORY, payload: { widgets: newWidgets } });
+    const snapshot = {
+      services: state.services,
+      bookmarks: state.bookmarks,
+      widgets: newWidgets,
+      settings: state.settings,
+    };
+    dispatch({ type: ACTION_TYPES.PUSH_HISTORY, payload: snapshot });
     dispatch({ type: ACTION_TYPES.UPDATE_WIDGETS, payload: newWidgets });
-  }, []);
+  }, [state.services, state.bookmarks, state.settings]);
 
   const updateSettings = useCallback((newSettings) => {
-    dispatch({ type: ACTION_TYPES.PUSH_HISTORY, payload: { settings: newSettings } });
+    const snapshot = {
+      services: state.services,
+      bookmarks: state.bookmarks,
+      widgets: state.widgets,
+      settings: newSettings,
+    };
+    dispatch({ type: ACTION_TYPES.PUSH_HISTORY, payload: snapshot });
     dispatch({ type: ACTION_TYPES.UPDATE_SETTINGS, payload: newSettings });
-  }, []);
+  }, [state.services, state.bookmarks, state.widgets]);
 
   const undo = useCallback(() => {
     dispatch({ type: ACTION_TYPES.UNDO });
