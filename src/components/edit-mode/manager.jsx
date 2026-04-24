@@ -5,6 +5,7 @@ import BookmarkEditModal from "./bookmark-form";
 import GroupEditModal from "./group-form";
 import ServiceEditModal from "./service-form";
 import SettingsEditModal from "./settings-form";
+import WidgetEditForm from "components/widgets/widget-edit-form";
 
 export default function EditModeManager({ children }) {
   const {
@@ -13,11 +14,12 @@ export default function EditModeManager({ children }) {
     editingServiceGroup,
     editingBookmark,
     editingBookmarkGroup,
+    editingWidget,
     showSettings,
-    settings,
     addingServiceToGroup,
     addingBookmarkToGroup,
     addingGroup,
+    settings,
     handleSaveService,
     handleDeleteService,
     handleSaveServiceGroup,
@@ -26,10 +28,13 @@ export default function EditModeManager({ children }) {
     handleDeleteBookmark,
     handleSaveBookmarkGroup,
     handleDeleteBookmarkGroup,
+    handleSaveWidget,
+    handleDeleteWidget,
     handleSaveSettings,
     handleCloseAll,
     handleOpenSettings,
     handleAddGroup,
+    handleAddWidget,
   } = useEditManager();
 
   return (
@@ -45,6 +50,15 @@ export default function EditModeManager({ children }) {
           >
             <BiCog className="w-5 h-5" />
             <span>Settings</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleAddWidget}
+            className="flex items-center gap-2 px-4 py-2 rounded-full bg-theme-200 dark:bg-theme-700 shadow-lg hover:bg-theme-300 dark:hover:bg-theme-600 text-theme-700 dark:text-theme-200 font-medium transition-all"
+          >
+            <BiPlus className="w-5 h-5" />
+            <span>Add Widget</span>
           </button>
 
           <button
@@ -104,6 +118,16 @@ export default function EditModeManager({ children }) {
           onDelete={handleDeleteBookmarkGroup}
           group={editingBookmarkGroup.group}
           type={editingBookmarkGroup.type}
+        />
+      )}
+
+      {editingWidget && (
+        <WidgetEditForm
+          isOpen={!!editingWidget}
+          onClose={() => handleCloseAll()}
+          onSave={handleSaveWidget}
+          onDelete={handleDeleteWidget}
+          widget={editingWidget.widget}
         />
       )}
 

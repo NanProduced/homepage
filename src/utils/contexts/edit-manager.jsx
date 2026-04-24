@@ -1,9 +1,14 @@
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useEditMode } from "utils/contexts/edit-mode";
+import { useDragDrop } from "utils/contexts/drag-drop";
 
 export const EditManagerContext = createContext();
 
-export function EditManagerProvider({ children }) {
+function deepClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+function EditManagerContent({ children }) {
   const {
     isEditing,
     services,
@@ -16,6 +21,17 @@ export function EditManagerProvider({ children }) {
     updateSettings,
   } = useEditMode();
 
+  const {
+    draggedItem,
+    dragOverIndex,
+    dragOverListId,
+    isDragging,
+    clearDragState,
+  } = useDragDrop();
+
+  const wasDraggingRef = useRef(false);
+  const hasHandledDragRef = useRef(false);
+
   const [editingService, setEditingService] = useState(null);
   const [editingServiceGroup, setEditingServiceGroup] = useState(null);
   const [editingBookmark, setEditingBookmark] = useState(null);
@@ -26,13 +42,80 @@ export function EditManagerProvider({ children }) {
   const [addingBookmarkToGroup, setAddingBookmarkToGroup] = useState(null);
   const [addingGroup, setAddingGroup] = useState(null);
 
+  useEffect(() => {
+    if (wasDraggingRef.current && !isDragging) {
+      if (!hasHandledDragRef.current && draggedItem && dragOverIndex !== null && dragOverListId) {
+        hasHandledDragRef.current = true;
+        const fromGroup = draggedItem.listId;
+        const toGroup = dragOverListId;
+        const fromIndex = draggedItem.index;
+        const toIndex = dragOverIndex;
+
+        if (fromGroup === "widgets" && toGroup === "widgets") {
+          if (fromIndex !== toIndex) {
+            handleReorderWidgetInternal(fromIndex, toIndex);
+          }
+        } else if (fromGroup === toGroup) {
+          if (fromIndex !== toIndex) {
+            handleReorderServiceInternal(fromGroup, toGroup, fromIndex, toIndex);
+          }
+        } else {
+          handleReorderServiceInternal(fromGroup, toGroup, fromIndex, toIndex);
+        }
+      }
+      clearDragState();
+    }
+    if (isDragging) {
+      hasHandledDragRef.current = false;
+    }
+    wasDraggingRef.current = isDragging;
+  }, [isDragging, draggedItem, dragOverIndex, dragOverListId]);
+
+  const handleReorderServiceInternal = useCallback(
+    (fromGroup, toGroup, fromIndex, toIndex) => {
+      const newServices = deepClone(services);
+
+      const fromGroupIndex = newServices.findIndex((g) => g.name === fromGroup);
+      const toGroupIndex = newServices.findIndex((g) => g.name === toGroup);
+
+      if (fromGroupIndex !== -1 && toGroupIndex !== -1) {
+        const [movedService] = newServices[fromGroupIndex].services.splice(fromIndex, 1);
+
+        let actualToIndex = toIndex;
+        if (fromGroupIndex === toGroupIndex && fromIndex < toIndex) {
+          actualToIndex = toIndex - 1;
+        }
+
+        newServices[toGroupIndex].services.splice(actualToIndex, 0, movedService);
+        updateServices(newServices);
+      }
+    },
+    [services, updateServices]
+  );
+
+  const handleReorderWidgetInternal = useCallback(
+    (fromIndex, toIndex) => {
+      const newWidgets = deepClone(widgets);
+      const [movedWidget] = newWidgets.splice(fromIndex, 1);
+      
+      let actualToIndex = toIndex;
+      if (fromIndex < toIndex) {
+        actualToIndex = toIndex - 1;
+      }
+      
+      newWidgets.splice(actualToIndex, 0, movedWidget);
+      updateWidgets(newWidgets);
+    },
+    [widgets, updateWidgets]
+  );
+
   const handleEditService = useCallback((service, groupName) => {
     setEditingService({ service, groupName });
   }, []);
 
   const handleSaveService = useCallback(
     (updatedService) => {
-      const newServices = [...services];
+      const newServices = deepClone(services);
       const groupIndex = newServices.findIndex((g) => g.name === editingService.groupName);
 
       if (groupIndex !== -1) {
@@ -63,7 +146,7 @@ export function EditManagerProvider({ children }) {
 
   const handleDeleteService = useCallback(
     (service, groupName) => {
-      const newServices = [...services];
+      const newServices = deepClone(services);
       const groupIndex = newServices.findIndex((g) => g.name === groupName);
 
       if (groupIndex !== -1) {
@@ -83,7 +166,7 @@ export function EditManagerProvider({ children }) {
 
   const handleSaveServiceGroup = useCallback(
     (data) => {
-      const newServices = [...services];
+      const newServices = deepClone(services);
       const groupIndex = newServices.findIndex((g) => g.name === data.originalName);
 
       if (groupIndex !== -1) {
@@ -93,7 +176,7 @@ export function EditManagerProvider({ children }) {
         };
 
         if (data.layout) {
-          const newSettings = { ...settings };
+          const newSettings = deepClone(settings);
           newSettings.layout = newSettings.layout || {};
           newSettings.layout[data.name] = data.layout;
           updateSettings(newSettings);
@@ -108,7 +191,7 @@ export function EditManagerProvider({ children }) {
         });
 
         if (data.layout) {
-          const newSettings = { ...settings };
+          const newSettings = deepClone(settings);
           newSettings.layout = newSettings.layout || {};
           newSettings.layout[data.name] = data.layout;
           updateSettings(newSettings);
@@ -148,7 +231,7 @@ export function EditManagerProvider({ children }) {
 
   const handleSaveBookmark = useCallback(
     (updatedBookmark) => {
-      const newBookmarks = [...bookmarks];
+      const newBookmarks = deepClone(bookmarks);
 
       if (editingBookmark?.bookmark) {
         for (let i = 0; i < newBookmarks.length; i++) {
@@ -179,7 +262,7 @@ export function EditManagerProvider({ children }) {
 
   const handleDeleteBookmark = useCallback(
     (bookmark) => {
-      const newBookmarks = [...bookmarks];
+      const newBookmarks = deepClone(bookmarks);
       for (let i = 0; i < newBookmarks.length; i++) {
         newBookmarks[i].bookmarks = newBookmarks[i].bookmarks.filter((b) => b.name !== bookmark.name);
       }
@@ -195,7 +278,7 @@ export function EditManagerProvider({ children }) {
 
   const handleSaveBookmarkGroup = useCallback(
     (data) => {
-      const newBookmarks = [...bookmarks];
+      const newBookmarks = deepClone(bookmarks);
       const groupIndex = newBookmarks.findIndex((g) => g.name === data.originalName);
 
       if (groupIndex !== -1) {
@@ -205,7 +288,7 @@ export function EditManagerProvider({ children }) {
         };
 
         if (data.layout) {
-          const newSettings = { ...settings };
+          const newSettings = deepClone(settings);
           newSettings.layout = newSettings.layout || {};
           newSettings.layout[data.name] = data.layout;
           updateSettings(newSettings);
@@ -233,6 +316,42 @@ export function EditManagerProvider({ children }) {
     setEditingBookmark({ bookmark: null });
   }, []);
 
+  const handleEditWidget = useCallback((widget, index) => {
+    setEditingWidget({ widget, index });
+  }, []);
+
+  const handleSaveWidget = useCallback(
+    (updatedWidget) => {
+      const newWidgets = deepClone(widgets);
+
+      if (editingWidget?.widget) {
+        const widgetIndex = newWidgets.findIndex((w, i) => i === editingWidget.index);
+        if (widgetIndex !== -1) {
+          newWidgets[widgetIndex] = updatedWidget;
+        }
+      } else {
+        newWidgets.push(updatedWidget);
+      }
+
+      updateWidgets(newWidgets);
+      setEditingWidget(null);
+    },
+    [widgets, editingWidget, updateWidgets]
+  );
+
+  const handleDeleteWidget = useCallback(
+    (widget, index) => {
+      const newWidgets = widgets.filter((w, i) => i !== index);
+      updateWidgets(newWidgets);
+      setEditingWidget(null);
+    },
+    [widgets, updateWidgets]
+  );
+
+  const handleAddWidget = useCallback(() => {
+    setEditingWidget({ widget: null, index: null });
+  }, []);
+
   const handleOpenSettings = useCallback(() => {
     setShowSettings(true);
   }, []);
@@ -243,28 +362,6 @@ export function EditManagerProvider({ children }) {
       setShowSettings(false);
     },
     [updateSettings]
-  );
-
-  const handleReorderService = useCallback(
-    ({ fromGroup, toGroup, fromIndex, toIndex }) => {
-      const newServices = [...services];
-
-      const fromGroupIndex = newServices.findIndex((g) => g.name === fromGroup);
-      const toGroupIndex = newServices.findIndex((g) => g.name === toGroup);
-
-      if (fromGroupIndex !== -1 && toGroupIndex !== -1) {
-        const [movedService] = newServices[fromGroupIndex].services.splice(fromIndex, 1);
-        
-        let actualToIndex = toIndex;
-        if (fromGroupIndex === toGroupIndex && fromIndex < toIndex) {
-          actualToIndex = toIndex - 1;
-        }
-        
-        newServices[toGroupIndex].services.splice(actualToIndex, 0, movedService);
-        updateServices(newServices);
-      }
-    },
-    [services, updateServices]
   );
 
   const handleCloseAll = useCallback(() => {
@@ -292,6 +389,7 @@ export function EditManagerProvider({ children }) {
       addingBookmarkToGroup,
       addingGroup,
       settings,
+      widgets,
       handleEditService,
       handleSaveService,
       handleDeleteService,
@@ -307,9 +405,12 @@ export function EditManagerProvider({ children }) {
       handleSaveBookmarkGroup,
       handleDeleteBookmarkGroup,
       handleAddBookmark,
+      handleEditWidget,
+      handleSaveWidget,
+      handleDeleteWidget,
+      handleAddWidget,
       handleOpenSettings,
       handleSaveSettings,
-      handleReorderService,
       handleCloseAll,
     }),
     [
@@ -324,6 +425,7 @@ export function EditManagerProvider({ children }) {
       addingBookmarkToGroup,
       addingGroup,
       settings,
+      widgets,
       handleEditService,
       handleSaveService,
       handleDeleteService,
@@ -339,9 +441,12 @@ export function EditManagerProvider({ children }) {
       handleSaveBookmarkGroup,
       handleDeleteBookmarkGroup,
       handleAddBookmark,
+      handleEditWidget,
+      handleSaveWidget,
+      handleDeleteWidget,
+      handleAddWidget,
       handleOpenSettings,
       handleSaveSettings,
-      handleReorderService,
       handleCloseAll,
     ]
   );
@@ -350,6 +455,14 @@ export function EditManagerProvider({ children }) {
     <EditManagerContext.Provider value={value}>
       {children}
     </EditManagerContext.Provider>
+  );
+}
+
+export function EditManagerProvider({ children }) {
+  return (
+    <EditManagerContent>
+      {children}
+    </EditManagerContent>
   );
 }
 

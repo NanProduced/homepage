@@ -9,6 +9,7 @@ import ServicesGroup from "components/services/group";
 import Tab, { slugifyAndEncode } from "components/tab";
 import Revalidate from "components/toggles/revalidate";
 import Widget from "components/widgets/widget";
+import EditableWidget from "components/widgets/editable-widget";
 import { EditModeManager, EditModeToolbar } from "components/edit-mode";
 import { useTranslation } from "next-i18next";
 import { serverSideTranslations } from "next-i18next/serverSideTranslations";
@@ -21,6 +22,7 @@ import { BiError } from "react-icons/bi";
 import useSWR, { SWRConfig } from "swr";
 import { ColorContext } from "utils/contexts/color";
 import { useEditMode } from "utils/contexts/edit-mode";
+import { useEditManager } from "utils/contexts/edit-manager";
 import { SettingsContext } from "utils/contexts/settings";
 import { TabContext } from "utils/contexts/tab";
 import { ThemeContext } from "utils/contexts/theme";
@@ -229,6 +231,10 @@ function Home({ initialSettings }) {
     widgets: editModeWidgets,
     settings: editModeSettings,
   } = useEditMode();
+  const {
+    handleEditWidget,
+    handleDeleteWidget,
+  } = useEditManager();
 
   useEffect(() => {
     setSettings(initialSettings);
@@ -501,13 +507,19 @@ function Home({ initialSettings }) {
               <>
                 {widgets
                   .filter((widget) => !rightAlignedWidgets.includes(widget.type))
-                  .map((widget, i) => (
-                    <Widget
-                      key={i}
-                      widget={widget}
-                      style={{ header: headerStyle, isRightAligned: false, cardBlur: currentSettings.cardBlur }}
-                    />
-                  ))}
+                  .map((widget, i) => {
+                    const WidgetComponent = isEditModeEnabled && isEditing ? EditableWidget : Widget;
+                    return (
+                      <WidgetComponent
+                        key={i}
+                        widget={widget}
+                        style={{ header: headerStyle, isRightAligned: false, cardBlur: currentSettings.cardBlur }}
+                        onEdit={handleEditWidget}
+                        onDelete={handleDeleteWidget}
+                        index={i}
+                      />
+                    );
+                  })}
 
                 <div
                   id="information-widgets-right"
@@ -518,13 +530,19 @@ function Home({ initialSettings }) {
                 >
                   {widgets
                     .filter((widget) => rightAlignedWidgets.includes(widget.type))
-                    .map((widget, i) => (
-                      <Widget
-                        key={i}
-                        widget={widget}
-                        style={{ header: headerStyle, isRightAligned: true, cardBlur: currentSettings.cardBlur }}
-                      />
-                    ))}
+                    .map((widget, i) => {
+                      const WidgetComponent = isEditModeEnabled && isEditing ? EditableWidget : Widget;
+                      return (
+                        <WidgetComponent
+                          key={i}
+                          widget={widget}
+                          style={{ header: headerStyle, isRightAligned: true, cardBlur: currentSettings.cardBlur }}
+                          onEdit={handleEditWidget}
+                          onDelete={handleDeleteWidget}
+                          index={i + widgets.filter((w) => !rightAlignedWidgets.includes(w.type)).length}
+                        />
+                      );
+                    })}
                 </div>
               </>
             )}

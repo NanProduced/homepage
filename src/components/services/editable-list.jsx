@@ -1,8 +1,7 @@
 import classNames from "classnames";
-import { useContext, useEffect, useRef } from "react";
+import { useContext } from "react";
 import { BiPlus } from "react-icons/bi";
 import { SettingsContext } from "utils/contexts/settings";
-import { useDragDrop } from "utils/contexts/drag-drop";
 
 import EditableServiceItem from "./editable-item";
 
@@ -17,41 +16,6 @@ export default function EditableServicesList({
   onReorder,
 }) {
   const { settings } = useContext(SettingsContext);
-  const { draggedItem, dragOverIndex, dragOverListId, isDragging, clearDragState } = useDragDrop();
-  const wasDraggingRef = useRef(false);
-
-  useEffect(() => {
-    if (wasDraggingRef.current && !isDragging) {
-      if (draggedItem && dragOverIndex !== null && dragOverListId) {
-        const fromGroup = draggedItem.listId;
-        const toGroup = dragOverListId;
-        const fromIndex = draggedItem.index;
-        const toIndex = dragOverIndex;
-
-        if (fromGroup === toGroup) {
-          if (fromIndex !== toIndex) {
-            onReorder?.({
-              fromGroup,
-              toGroup,
-              fromIndex,
-              toIndex,
-              item: draggedItem,
-            });
-          }
-        } else {
-          onReorder?.({
-            fromGroup,
-            toGroup,
-            fromIndex,
-            toIndex,
-            item: draggedItem,
-          });
-        }
-      }
-      clearDragState();
-    }
-    wasDraggingRef.current = isDragging;
-  }, [isDragging, draggedItem, dragOverIndex, dragOverListId, groupName, onReorder, clearDragState]);
 
   return (
     <ul
@@ -64,7 +28,7 @@ export default function EditableServicesList({
     >
       {services?.map((service, index) => (
         <EditableServiceItem
-          key={service.name || `${groupName}-${index}`}
+          key={service?.name || `${groupName}-${index}`}
           service={service}
           groupName={groupName}
           useEqualHeights={useEqualHeights}
