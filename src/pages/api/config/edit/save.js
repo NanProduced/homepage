@@ -1,15 +1,13 @@
 import { promises as fs } from "fs";
 import path from "path";
 
-import yaml from "js-yaml";
-
 import checkAndCopyConfig, { CONF_DIR } from "utils/config/config";
 import {
   convertBookmarksToYamlFormat,
   convertServicesToYamlFormat,
   convertSettingsToYamlFormat,
   convertWidgetsToYamlFormat,
-  dumpYaml,
+  safeWriteYaml,
 } from "utils/config/yaml-serializer";
 
 const EDIT_MODE_ENABLED = process.env.HOMEPAGE_EDIT_MODE === "true" || false;
@@ -63,10 +61,9 @@ async function saveServices(services) {
   }
 
   const yamlFormat = convertServicesToYamlFormat(services);
-  const yamlContent = dumpYaml(yamlFormat, originalContent);
+  const result = await safeWriteYaml(servicesYaml, yamlFormat, originalContent);
 
-  await fs.writeFile(servicesYaml, yamlContent, "utf8");
-  return { saved: true, count: services.length };
+  return { saved: true, count: services.length, backup: result.backup };
 }
 
 async function saveBookmarks(bookmarks) {
@@ -81,10 +78,9 @@ async function saveBookmarks(bookmarks) {
   }
 
   const yamlFormat = convertBookmarksToYamlFormat(bookmarks);
-  const yamlContent = dumpYaml(yamlFormat, originalContent);
+  const result = await safeWriteYaml(bookmarksYaml, yamlFormat, originalContent);
 
-  await fs.writeFile(bookmarksYaml, yamlContent, "utf8");
-  return { saved: true, count: bookmarks.length };
+  return { saved: true, count: bookmarks.length, backup: result.backup };
 }
 
 async function saveWidgets(widgets) {
@@ -99,10 +95,9 @@ async function saveWidgets(widgets) {
   }
 
   const yamlFormat = convertWidgetsToYamlFormat(widgets);
-  const yamlContent = dumpYaml(yamlFormat, originalContent);
+  const result = await safeWriteYaml(widgetsYaml, yamlFormat, originalContent);
 
-  await fs.writeFile(widgetsYaml, yamlContent, "utf8");
-  return { saved: true, count: widgets.length };
+  return { saved: true, count: widgets.length, backup: result.backup };
 }
 
 async function saveSettings(settings) {
@@ -117,8 +112,7 @@ async function saveSettings(settings) {
   }
 
   const yamlFormat = convertSettingsToYamlFormat(settings);
-  const yamlContent = dumpYaml(yamlFormat, originalContent);
+  const result = await safeWriteYaml(settingsYaml, yamlFormat, originalContent);
 
-  await fs.writeFile(settingsYaml, yamlContent, "utf8");
-  return { saved: true };
+  return { saved: true, backup: result.backup };
 }

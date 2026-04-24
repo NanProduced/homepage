@@ -1,4 +1,6 @@
 import yaml from "js-yaml";
+import { promises as fs } from "fs";
+import path from "path";
 
 export function convertServicesToYamlFormat(services) {
   if (!services || services.length === 0) return [];
@@ -128,10 +130,10 @@ export function convertSettingsToYamlFormat(settings) {
   return result;
 }
 
-export function generateYamlComment(preserveComments, originalContent) {
-  if (!preserveComments || !originalContent) return "";
+export function extractLeadingComments(content) {
+  if (!content) return "";
 
-  const lines = originalContent.split("\n");
+  const lines = content.split("\n");
   const commentLines = [];
 
   for (let i = 0; i < lines.length; i++) {
@@ -146,14 +148,66 @@ export function generateYamlComment(preserveComments, originalContent) {
   return commentLines.length > 0 ? commentLines.join("\n") + "\n" : "";
 }
 
-export function dumpYaml(data, originalContent = null) {
-  const comment = originalContent ? generateYamlComment(true, originalContent) : "";
-  const yamlContent = yaml.dump(data, {
+export function preserveYamlStructure(originalContent, newData) {
+  const leadingComments = extractLeadingComments(originalContent);
+  
+  const yamlContent = yaml.dump(newData, {
     indent: 2,
     lineWidth: -1,
     noRefs: true,
     sortKeys: false,
+    quotingType: '"',
+    forceQuotes: false,
   });
 
-  return comment ? comment + "---\n" + yamlContent : yamlContent;
+  if (leadingComments) {
+    return leadingComments + "---\n" + yamlContent;
+  }
+  return yamlContent;
+}
+
+export async function createBackup(filePath) {
+  try {
+    const exists = await fs.access(filePath).then(() => true).catch(() => false);
+    if (!exists) return null;
+
+    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const dir = path.dirname(filePath);
+    const ext = path.extname(filePath);
+    const base = path.basename(filePath, ext);
+    const backupPath = path.join(dir, `${base}.backup.${timestamp}${ext}`);
+
+    await fs.copyFile(filePath, backupPath);
+    return backupPath;
+  } catch (error) {
+    console.warn("Could not create backup:", error.message);
+    return null;
+  }
+}
+
+export async function safeWriteYaml(filePath, newData, originalContent = null) {
+  let actualOriginalContent = originalContent;
+  
+  if (!actualOriginalContent) {
+    try {
+      actualOriginalContent = await fs.readFile(filePath, "utf8");
+    } catch (e) {
+      console.warn("Could not read original file for structure preservation:", e.message);
+    }
+  }
+
+  const backupPath = await createBackup(filePath);
+  
+  const yamlContent = preserveYamlStructure(actualOriginalContent, newData);
+  
+  await fs.writeFile(filePath, yamlContent, "utf8");
+  
+  return {
+    saved: true,
+    backup: backupPath,
+  };
+}
+
+export function dumpYaml(data, originalContent = null) {
+  return preserveYamlStructure(originalContent, data);
 }
